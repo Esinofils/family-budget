@@ -43,6 +43,39 @@
     link.disableNetwork().catch(() => {}).then(() => link.enableNetwork()).catch(() => {});
     clearTimeout(late); late = setTimeout(checkFresh, 12000);
   }
+  // Asks the server for everything again. True once every part has answered.
+  async function refreshNow() {
+    if (!link || !navigator.onLine) return false;
+    woke = Date.now(); clearTimeout(late);
+    try { await link.disableNetwork(); await new Promise(r => setTimeout(r, 150)); await link.enableNetwork(); } catch (e) { return false; }
+    for (let i = 0; i < 60; i++) { await new Promise(r => setTimeout(r, 200)); if (!link) return false; if (!stale.size) return true; }
+    checkFresh(); return false;
+  }
+
+  /* ---- pull down to refresh, in the Android app ---- */
+  function pulling() {
+    const pill = document.createElement("div"); pill.id = "pull"; pill.setAttribute("role", "status"); document.body.append(pill);
+    document.documentElement.style.overscrollBehaviorY = "contain";
+    const NEED = 70; let x0 = 0, y0 = 0, on = false, far = 0, working = false;
+    const place = (y, text) => { pill.style.transform = "translate(-50%," + (y - 60) + "px)"; if (text != null && pill.textContent !== text) pill.textContent = text; };
+    const away = () => { pill.classList.remove("drag"); place(0); };
+    const inner = t => { for (let e = t; e && e !== document.body; e = e.parentElement) { if (e.scrollTop > 0 || /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName)) return true; } return false; };
+    addEventListener("touchstart", e => { far = 0; on = !working && e.touches.length === 1 && scrollY <= 0 && link && !document.body.classList.contains("sheet") && !document.body.classList.contains("gated") && !inner(e.target); if (on) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+    addEventListener("touchmove", e => {
+      if (!on) return; const dx = Math.abs(e.touches[0].clientX - x0), dy = e.touches[0].clientY - y0;
+      if (!far && (dy < 0 || dx > Math.abs(dy))) { on = false; return; }
+      if (dy < 8 && !far) return;
+      if (e.cancelable) e.preventDefault(); far = Math.max(1, dy * 0.5); pill.classList.add("drag"); place(Math.min(far, 95), far >= NEED ? "Let go to refresh" : "Pull down to refresh");
+    }, { passive: false });
+    const end = async cancelled => {
+      if (!on) return; on = false; if (!far) return; if (cancelled || far < NEED) { away(); return; }
+      working = true; pill.classList.remove("drag"); place(80, "Refreshing…");
+      const good = await refreshNow();
+      place(80, good ? "Up to date" : navigator.onLine ? "Could not refresh. Try again" : "You are offline"); setTimeout(() => { working = false; away(); }, good ? 1200 : 2600);
+    };
+    addEventListener("touchend", () => end(false)); addEventListener("touchcancel", () => end(true));
+  }
+
   // Say so when the figures on screen may be old, instead of looking up to date.
   function checkFresh() { if (stale.size && navigator.onLine && link) { behind = true; $("offline").hidden = false; $("offline").textContent = "Not up to date yet. Trying to reach your storage…"; } }
   let behind = false;
@@ -62,6 +95,8 @@
     if (Object.values(cfg).length < 5 || Object.values(cfg).some(v => !v || v === "PASTE_HERE")) { $("gate-go").hidden = true; say("This app is not connected to your Firebase project yet. Follow SETUP.md, step 3, to fill in config.js."); return; }
     firebase.initializeApp({ apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId, appId: cfg.appId });
     const auth = firebase.auth(), store = firebase.firestore();
+    // Inside an Android app a held-open stream can be buffered, so changes made elsewhere never arrive. Short, repeated requests always do.
+    if (phone) store.settings({ experimentalForceLongPolling: true, experimentalAutoDetectLongPolling: false, merge: true });
     const kept = store.enablePersistence({ synchronizeTabs: !phone }).then(() => { saved = true; }, () => {});
     $("gate-go").onclick = () => { say(""); busy(true); phone ? phone.signIn(cfg.webClientId) : auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(failed); };
     $("signout").onclick = async () => {
@@ -108,7 +143,7 @@
   const net = () => { $("offline").hidden = navigator.onLine; $("offline").textContent = "Offline. Your changes are kept on this device and sync when you reconnect."; };
   addEventListener("online", net); addEventListener("offline", net);
   document.addEventListener("DOMContentLoaded", () => {
-    net(); $("app-help").hidden = !!phone; boot();
+    net(); $("app-help").hidden = !!phone; boot(); if (phone) pulling();
     if (!phone && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   });
 })();
