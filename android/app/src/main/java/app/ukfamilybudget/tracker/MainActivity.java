@@ -133,7 +133,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); if (loaded) web.evaluateJavascript("window.__app&&__app.resumed()", null); }
     @Override protected void onPause() { web.onPause(); super.onPause(); }
     @Override protected void onDestroy() {
         getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);

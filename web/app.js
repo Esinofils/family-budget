@@ -25,6 +25,7 @@
     signInFailed(code) { busy(false); say(code === "cancelled" ? "" : code === "no-account" ? "No Google account was found on this phone. Add one in the phone's settings, then try again." : "Google sign-in did not work (" + code + "). Check step 4 of the set-up guide: the fingerprint and package name must match."); },
     fileSaved(state) { fileDone && fileDone(state); },
     open(what) { wanted = what; go(); },
+    resumed() { wake(); },
     back() {
       if (document.body.classList.contains("sheet")) { $("shut").click(); return true; }
       if (!document.body.classList.contains("gated") && document.body.dataset.tab !== "overview") { location.hash = "overview"; return true; }
@@ -32,6 +33,21 @@
     }
   };
   function go() { if (!wanted || !ready) return; const w = wanted; wanted = null; if (w === "add") $("qa-spend").click(); else if (w === "month") $("qa-month").click(); }
+
+  /* ---- coming back to the app ---- */
+  // A phone cuts the connection while the app is in the background, and Firestore can take a minute or more to notice. Reconnect at once instead.
+  const stale = new Set(); let link = null, hiddenAt = 0, woke = 0, late = 0;
+  function wake() {
+    if (!link || !navigator.onLine || Date.now() - woke < 4000 || (hiddenAt && Date.now() - hiddenAt < 4000)) return;
+    woke = Date.now(); hiddenAt = 0;
+    link.disableNetwork().catch(() => {}).then(() => link.enableNetwork()).catch(() => {});
+    clearTimeout(late); late = setTimeout(checkFresh, 12000);
+  }
+  // Say so when the figures on screen may be old, instead of looking up to date.
+  function checkFresh() { if (stale.size && navigator.onLine && link) { behind = true; $("offline").hidden = false; $("offline").textContent = "Not up to date yet. Trying to reach your storage…"; } }
+  let behind = false;
+  function fresh(name, cached) { cached ? stale.add(name) : stale.delete(name); if (!stale.size) { clearTimeout(late); if (behind) { behind = false; $("offline").hidden = navigator.onLine; } } }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) hiddenAt = Date.now(); else wake(); });
 
   /* ---- sign-in ---- */
   const busy = on => { $("gate-go").disabled = on; $("gate-go").textContent = on ? "Signing in…" : "Sign in with Google"; };
@@ -49,6 +65,7 @@
     const kept = store.enablePersistence({ synchronizeTabs: !phone }).then(() => { saved = true; }, () => {});
     $("gate-go").onclick = () => { say(""); busy(true); phone ? phone.signIn(cfg.webClientId) : auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(failed); };
     $("signout").onclick = async () => {
+      link = null; clearTimeout(late);
       $("signout").disabled = true;
       if (navigator.onLine) await Promise.race([store.waitForPendingWrites(), new Promise(r => setTimeout(r, 5000))]).catch(() => {});
       for (const k of Object.keys(localStorage)) if (k.startsWith("synced-")) localStorage.removeItem(k);
@@ -58,7 +75,7 @@
     auth.onIdTokenChanged(u => { if (u && phone) phone.session(u.refreshToken, u.uid, cfg.apiKey, cfg.projectId); });
     auth.onAuthStateChanged(async u => {
       if (!u) { busy(false); gate(true); return; }
-      if (user) return; user = u; await kept; $("who").textContent = u.email || "your Google account"; gate(false); openDb(connect(store, u.uid));
+      if (user) return; user = u; await kept; $("who").textContent = u.email || "your Google account"; gate(false); link = store; woke = Date.now(); late = setTimeout(checkFresh, 12000); openDb(connect(store, u.uid));
     });
   }
 
@@ -76,6 +93,7 @@
         const flag = "synced-" + uid + "-" + name;
         return root.collection(name).onSnapshot({ includeMetadataChanges: true }, s => {
           if (!s.metadata.fromCache) localStorage.setItem(flag, "1");
+          fresh(name, s.metadata.fromCache);
           // Once this device has had the full data, its own copy is good enough to work from while offline.
           const docs = s.docs.map(d => ({ id: d.id, data: () => d.data() }));
           if (name === "summary") widget(docs[0] && docs[0].data());
