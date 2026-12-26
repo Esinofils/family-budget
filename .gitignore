@@ -1,0 +1,7 @@
+*.jks
+*.keystore
+github-secrets*
+*backup*.json
+android/.gradle/
+android/**/build/
+.DS_Store
