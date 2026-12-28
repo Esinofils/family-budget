@@ -74,7 +74,7 @@ body[data-tab=move] aside{display:none}body[data-tab=move] main{grid-template-co
 @media(max-width:899px){#tabs{grid-template-columns:repeat(6,1fr)}#tabs button{font-size:12px}.nomove #tabs{grid-template-columns:repeat(5,1fr)}body[data-tab=move] aside{display:block}}
 @media(max-width:345px){#tabs button{font-size:11px;letter-spacing:-.02em}}
 </style><div class="view" id="v-move"><h1 id="mvhead">Your move</h1><div class="mvp"><i id="mvbar" style="width:0"></i></div>
-<section class="card" id="mvdates"><h2>Your dates</h2><div class="mvdates"><label>Arriving in the UK<input type="date" id="mvarr"></label><label>Leaving the UK<input type="date" id="mvlea"></label></div><p class="mute" id="mvtip" style="margin-top:10px"></p></section>
+<section class="card" id="mvdates"><h2>Your dates</h2><div class="mvdates"><label>Arriving in the UK<input type="date" id="mvarr"></label><label>Family going home<input type="date" id="mvfam"></label><label>Leaving the UK yourself<input type="date" id="mvlea"></label></div><p class="mute" id="mvtip" style="margin-top:10px"></p></section>
 <div class="row" style="justify-content:space-between"><label>Show<select id="mvwhich"><option value="all">All jobs</option><option value="todo">To do only</option></select></label><button class="go" id="mvadd">Add a job</button></div>
 <div id="mvlist" style="display:grid;gap:14px"></div>
 <section class="card"><p class="mute" style="margin-bottom:12px">Finished with this for now? Hide the page, then bring it back from Plan when you prepare to leave.</p><button id="mvhide">Hide the Move page</button></section>
@@ -277,8 +277,8 @@ let justAdded='';$('newcat').onsubmit=async e=>{e.preventDefault();const no=(t,i
  const ok=await put('plan/'+id,{name:n,g:+$('ncgroup').value,p});$('ncadd').disabled=false;if(!ok)return;$('ncname').value=$('ncamt').value='';justAdded=id;render();const row=$(`p-${id}-1`)?.closest('tr');row?.scrollIntoView({block:'center',behavior:'smooth'});toast(`${n} added. It is highlighted in the plan, and ready in the add form.`);setTimeout(()=>{justAdded='';draw()},8000)};
 
 /* ---- the move: jobs to do, kept apart from the budget ---- */
-const STG=['Before you fly','First week','Renting a home','Bills and services','Children','Settling in','Leaving the UK'];
-// id, stage, job, hint, days from arrival (a) or leaving (l), category if it costs money
+const STG=['Before you fly','First week','Renting a home','Bills and services','Children','Settling in','Leaving the UK','Finding a student room','Family going home'],ORD=[0,1,2,3,4,5,7,8,6];// saved jobs refer to a stage by its place in STG, so new ones go at the end
+// id, stage, job, hint, days from arrival (a), the family leaving (f) or leaving yourself (l), category if it costs money
 const JOBS=[
 ['visa',0,'Check everyone’s visa','An ETA only covers stays of up to 6 months, so a longer stay needs a visa for each person.','a',-60],
 ['evisa',0,'Check each eVisa and get share codes','Sign in to each UKVI account, check the passport details, and get a share code. It lasts 90 days.','a',-14],
@@ -317,40 +317,55 @@ const JOBS=[
 ['coats',5,'Buy winter coats and waterproof shoes','','a',5,'toilet'],
 ['drive',5,'Check your licence and get car insurance','Only if you will drive. Get insurance before you drive.','a',21],
 ['addr',5,'Update your UKVI account when your details change','Such as a new passport or address.','a',21],
-['flights',6,'Book flights home','','l',-100,'flights'],
-['ship',6,'Get quotes for shipping or storage','','l',-90,'setup'],
-['notice',6,'Give the landlord notice','Normally two months, in writing. Check your agreement.','l',-65],
-['schoolout',6,'Tell the school and ask for reports','','l',-45],
-['records',6,'Ask the GP and dentist for records','','l',-30],
-['cancel',6,'Cancel broadband, SIMs, insurance and TV licence','Ask about refunds.','l',-30],
-['clean',6,'Clean, and compare with the inventory','Take photos again.','l',-3,'setup'],
-['final',6,'Take final meter readings and close accounts','Give the council and suppliers your leaving date and new address.','l',0],
-['depback',6,'Claim your deposit back','','l',3],
+['schoolhome',8,'Arrange school places back home','Ask when they need you to apply and which reports they want.','f',-150],
+['roomwho',7,'Check who can live in student housing','Ask each place what proof of study it needs, and whether researchers or visiting academics qualify.','f',-150],
+['roomlist',7,'Shortlist rooms with all bills included','For example International Students House, Goodenough College or university halls. Check that rent covers heating, electricity, water and Wi-Fi.','f',-130],
+['roomlen',7,'Ask about contract length and start date','Many run about 40 weeks from September. Ask about a shorter stay, and what leaving early costs.','f',-120],
+['roomapply',7,'Apply, and join waiting lists','Apply to more than one.','f',-115],
+['flights',8,'Book the family’s flights home','','f',-100,'flights'],
+['ship',8,'Get quotes for shipping or storage','','f',-90,'setup'],
+['roomvisit',7,'Visit your favourites','Look at the kitchen, laundry, noise and how you get around.','f',-85],
+['roombook',7,'Book the room and pay any deposit','Get it confirmed in writing before you give notice on the family home.','f',-75,'setup'],
+['notice',8,'Give notice on the family home','Normally at least two months, in writing, and it may need to end on a rent date. Do this once your room is confirmed.','f',-68],
+['schoolout',8,'Tell the school and ask for reports','Do this before the summer holidays start.','f',-60],
+['roomgap',7,'Match the move-in date to the end of the tenancy','A few days of overlap makes moving and cleaning easier.','f',-50],
+['records',8,'Ask the GP and dentist for the family’s records','','f',-45],
+['cancel',8,'Cancel the family home’s broadband, insurance and TV licence','Also the family’s SIMs. Ask about refunds.','f',-30],
+['roombudget',7,'Update your budget for the room','In Plan, put in the new rent and set energy, water, council tax and broadband to £0 once they stop.','f',-30],
+['sort',8,'Decide what goes home, what to store and what to keep','Student rooms are small and usually furnished.','f',-21],
+['newaddr',7,'Give people your new address','Bank, GP, employer or university, and your UKVI account.','f',-7],
+['clean',8,'Clean, and compare with the inventory','Take photos again.','f',-3,'setup'],
+['final',8,'Take final meter readings and close accounts','Energy, water and council tax for the family home. Give your new address for the final bills.','f',0],
+['depback',8,'Claim the family home deposit back','','f',3],
+['myflight',6,'Book your own flight home','','l',-60,'flights'],
+['roomout',6,'Check how to end the room contract','Ask how much notice they need and when any deposit comes back.','l',-60],
+['myend',6,'Sort out your bank account, SIM and GP','Keep the bank account open until deposits and refunds arrive.','l',-14],
 ['tax',6,'Ask HMRC about a tax refund','If anyone worked in the UK.','l',14]];
-let mvOk=false,mvEd=null,mvShut=new Set([6]),mvBusy=false;
+let mvOk=false,mvEd=null,mvShut=new Set([6,7,8]),mvBusy=false;
+const MVD=[['arrive','mvarr'],['family','mvfam'],['leave','mvlea']];
 const mvSet=()=>raw.move.set||{},addDays=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)},okDate=d=>/^20\d\d-\d\d-\d\d$/.test(d||'');
-function jobs(){const S=mvSet(),o=[],seen=new Set();JOBS.forEach(([id,s,t,h,k,n,c],i)=>{seen.add(id);const r=raw.move[id]||{};if(r.hide)return;const base=k=='a'?S.arrive:S.leave;o.push({id,s:r.s??s,t:r.t??t,n:r.n??h,d:r.d!=null?r.d:okDate(base)?addDays(base,n):'',own:r.d!=null,c:r.c||0,cat:c||'setup',done:!!r.done,i})});
+function jobs(){const S=mvSet(),o=[],seen=new Set();JOBS.forEach(([id,s,t,h,k,n,c],i)=>{seen.add(id);const r=raw.move[id]||{};if(r.hide)return;const base=k=='a'?S.arrive:k=='f'?S.family||S.leave:S.leave;o.push({id,s:r.s??s,t:r.t??t,n:r.n??h,d:r.d!=null?r.d:okDate(base)?addDays(base,n):'',own:r.d!=null,c:r.c||0,cat:c||'setup',done:!!r.done,i})});
  for(const[id,r]of Object.entries(raw.move))if(id!='set'&&!seen.has(id)&&r.t&&!r.hide)o.push({id,s:STG[r.s]?r.s:0,t:r.t,n:r.n||'',d:r.d||'',own:true,c:r.c||0,cat:'setup',done:!!r.done,i:1000+(r.at||0)});
- return o.sort((a,b)=>a.s-b.s||(a.d||'9').localeCompare(b.d||'9')||a.i-b.i)}
+ return o.sort((a,b)=>ORD.indexOf(a.s)-ORD.indexOf(b.s)||(a.d||'9').localeCompare(b.d||'9')||a.i-b.i)}
 const jobDoc=j=>{const o={s:j.s,t:j.t,n:j.n};if(j.own)o.d=j.d;if(j.c)o.c=j.c;if(j.done)o.done=true;const at=raw.move[j.id]?.at;if(at)o.at=at;return o};
 // Only what differs from the built-in job is kept, so a suggested date still follows the arrival date.
 const mvPut=(id,doc)=>{if(!mvOk){toast('Your move list has not loaded yet, so nothing was changed.');return Promise.resolve(false)}return put('move/'+id,doc)};
 const when=j=>{if(!j.d)return'';const t=today();return j.done?'':j.d<t?(j.own?'Overdue':'Do now'):j.d==t?'Today':dstr(j.d)+(j.d.slice(0,4)!=t.slice(0,4)&&j.d>addDays(t,300)?' '+j.d.slice(0,4):'')};
 function moveDraw(){const S=mvSet(),L=jobs(),n=L.filter(j=>j.done).length,only=$('mvwhich').value=='todo',t=today();document.body.classList.toggle('nomove',!!S.hide);$('mvback').hidden=!S.hide;
  $('mvhead').textContent=!mvOk?'Your move':n==L.length&&n?'Every job is done':`Your move: ${n} of ${L.length} jobs done`;$('mvbar').style.width=(L.length?n/L.length*100:0)+'%';
- for(const[k,i]of[['arrive','mvarr'],['leave','mvlea']]){if(document.activeElement!=$(i))$(i).value=S[k]||'';$(i).disabled=!mvOk}
- $('mvtip').textContent=okDate(S.arrive)&&okDate(S.leave)?'Suggested dates follow these. You can change any of them by tapping the job.':'Add your dates and every job gets a suggested date.';
- html($('mvlist'),STG.map((s,g)=>{const A=L.filter(j=>j.s==g),R=only?A.filter(j=>!j.done):A,d=A.filter(j=>j.done).length,o=!mvShut.has(g);if(!R.length)return'';return`<section class="card mvs"><button class="mvh" id="mvs${g}" data-mvs="${g}" aria-expanded="${o}"><span>${s}</span><span class="mute">${d} of ${A.length} done</span><i aria-hidden="true">${o?'−':'+'}</i></button>${o?R.map(j=>{const w=when(j);return`<div class="mvj${j.done?' ok':''}"><label class="mvc"><input type="checkbox" id="mc-${esc(j.id)}" data-mvd="${esc(j.id)}" aria-label="Done: ${esc(j.t)}" ${j.done?'checked':''} ${mvOk?'':'disabled'}></label><button id="mj-${esc(j.id)}" data-mve="${esc(j.id)}"><b>${esc(j.t)}</b>${j.n?`<span class="mute">${esc(j.n)}</span>`:''}</button><span class="mvr">${w?`<span class="pill ${w=='Overdue'?'bad':'blue'}">${w}</span>`:''}${j.c?`<span class="mute">${gbp(j.c)}</span>`:''}</span></div>`}).join(''):''}</section>`}).join('')||'<section class="card"><p class="mute">Nothing left to do here.</p></section>');
+ for(const[k,i]of MVD){if(document.activeElement!=$(i))$(i).value=S[k]||'';$(i).disabled=!mvOk}
+ $('mvtip').textContent=MVD.every(([k])=>okDate(S[k]))?'Suggested dates follow these. You can change any of them by tapping the job.':'Add your dates and every job gets a suggested date.';
+ html($('mvlist'),ORD.map(g=>{const s=STG[g],A=L.filter(j=>j.s==g),R=only?A.filter(j=>!j.done):A,d=A.filter(j=>j.done).length,o=!mvShut.has(g);if(!R.length)return'';return`<section class="card mvs"><button class="mvh" id="mvs${g}" data-mvs="${g}" aria-expanded="${o}"><span>${s}</span><span class="mute">${d} of ${A.length} done</span><i aria-hidden="true">${o?'−':'+'}</i></button>${o?R.map(j=>{const w=when(j);return`<div class="mvj${j.done?' ok':''}"><label class="mvc"><input type="checkbox" id="mc-${esc(j.id)}" data-mvd="${esc(j.id)}" aria-label="Done: ${esc(j.t)}" ${j.done?'checked':''} ${mvOk?'':'disabled'}></label><button id="mj-${esc(j.id)}" data-mve="${esc(j.id)}"><b>${esc(j.t)}</b>${j.n?`<span class="mute">${esc(j.n)}</span>`:''}</button><span class="mvr">${w?`<span class="pill ${w=='Overdue'?'bad':'blue'}">${w}</span>`:''}${j.c?`<span class="mute">${gbp(j.c)}</span>`:''}</span></div>`}).join(''):''}</section>`}).join('')||'<section class="card"><p class="mute">Nothing left to do here.</p></section>');
  const N=L.filter(j=>!j.done).sort((a,b)=>(a.d||'9').localeCompare(b.d||'9')||a.s-b.s||a.i-b.i),off=!mvOk||S.hide||!N.length;$('mvnext').hidden=off;
  if(!off)html($('mvnl'),(okDate(S.arrive)?'':`<button class="tap" id="mvn-date" data-nav="move:dates"><span>When do you arrive?<br><span class="mute">Add the date to get a suggested date for each job</span></span><span class="go2"></span></button>`)+N.slice(0,3).map(j=>{const w=when(j);return`<button class="tap" id="mvn-${esc(j.id)}" data-nav="move:${esc(j.id)}"><span>${esc(j.t)}<br><span class="mute">${STG[j.s]}</span></span>${w?`<span class="pill ${w=='Overdue'?'bad':'blue'}">${w}</span>`:'<span class="go2"></span>'}</button>`}).join(''))}
 function moveNav(v){if(v=='dates')show('move','mvdates');else if(v){const j=jobs().find(x=>x.id==v);if(j)mvShut.delete(j.s);show('move','mj-'+v)}else show('move')}
 function moveEdit(id){if(!mvOk)return toast('Your move list has not loaded yet.');const j=id?jobs().find(x=>x.id==id):{s:0,t:'',n:'',d:'',c:0};if(!j)return;mvEd={id:id||'m'+rid(),is:!!id,d:j.d,own:!!j.own};$('mvf-h').textContent=id?'Edit job':'Add a job';$('mvf-t').value=j.t;$('mvf-s').value=j.s;$('mvf-n').value=j.n;$('mvf-d').value=j.d;$('mvf-c').value=j.c?(j.c/100).toFixed(j.c%100?2:0):'';$('mvf-e').textContent='';$('mvf-x').hidden=!id;$('mvf-ok').textContent=id?'Save job':'Add job';$('mvdlg').showModal();if(!id)$('mvf-t').focus()}
-$('mvf-s').innerHTML=STG.map((s,i)=>`<option value="${i}">${s}</option>`).join('');
+$('mvf-s').innerHTML=ORD.map(i=>`<option value="${i}">${STG[i]}</option>`).join('');
 $('mvadd').onclick=()=>moveEdit();$('mvf-no').onclick=()=>$('mvdlg').close();$('mvwhich').onchange=()=>moveDraw();
 $('mvform').onsubmit=async e=>{e.preventDefault();if(mvBusy)return;const no=(t,i)=>{$('mvf-e').textContent=t;$(i).focus()},t=$('mvf-t').value.trim(),d=$('mvf-d').value,c=$('mvf-c').value.trim()?money($('mvf-c').value):0;if(!t)return no('Say what needs doing.','mvf-t');if($('mvf-d').validity.badInput||(d&&(d<'2026-01-01'||d>'2028-12-31')))return no('Choose a date between 2026 and 2028, or leave it empty.','mvf-d');if(c==null||c<0)return no('Enter the cost in pounds, such as 45 or 45.50, or leave it empty.','mvf-c');
  const{id,is}=mvEd,old=raw.move[id]||{},j={id,s:+$('mvf-s').value,t,n:$('mvf-n').value.trim(),d,own:mvEd.own||d!=mvEd.d||!is,c,done:!!old.done};mvBusy=true;const doc=jobDoc(j);if(!is)doc.at=Date.now();const ok=await mvPut(id,doc);mvBusy=false;if(!ok){$('mvf-e').textContent='Not saved. Check your connection and try again.';return}$('mvdlg').close();mvShut.delete(j.s);moveDraw();toast(is?'Job saved.':'Job added.')};
 $('mvf-x').onclick=async()=>{const{id}=mvEd,old=raw.move[id]||null,built=JOBS.some(j=>j[0]==id);$('mvdlg').close();if(await mvPut(id,built?{...old,hide:true}:null))toast('Job deleted.','Undo',()=>mvPut(id,old))};
-for(const[k,i]of[['arrive','mvarr'],['leave','mvlea']])$(i).onchange=()=>{const v=$(i).value,S={...mvSet()};if($(i).validity.badInput)return;if(v&&(v<'2026-06-01'||v>'2028-12-31')){$(i).value=S[k]||'';return toast('Choose a date between 2026 and 2028.')}const a=k=='arrive'?v:S.arrive,l=k=='leave'?v:S.leave;if(a&&l&&l<=a){$(i).value=S[k]||'';return toast('The leaving date needs to be after the arrival date.')}if(v)S[k]=v;else delete S[k];mvPut('set',S)};
+for(const[k,i]of MVD)$(i).onchange=()=>{const v=$(i).value,S={...mvSet()};if($(i).validity.badInput)return;if(v&&(v<'2026-06-01'||v>'2028-12-31')){$(i).value=S[k]||'';return toast('Choose a date between 2026 and 2028.')}const N={...S,[k]:v},no=t=>{$(i).value=S[k]||'';toast(t)};if(N.arrive&&N.leave&&N.leave<=N.arrive)return no('The leaving date needs to be after the arrival date.');if(N.family&&((N.arrive&&N.family<=N.arrive)||(N.leave&&N.family>N.leave)))return no('The family’s date needs to be between arriving and leaving.');if(v)S[k]=v;else delete S[k];mvPut('set',S)};
 $('mvhide').onclick=()=>{mvPut('set',{...mvSet(),hide:true}).then(ok=>{if(!ok)return;show('overview');toast('The Move page is hidden. Bring it back from the Plan page.')})};$('mvback').onclick=()=>{const S={...mvSet()};delete S.hide;mvPut('set',S).then(ok=>ok&&show('move'))};
 function moveSpend(j){if(editing)reset();fresh();$('t-spend').checked=true;fillCats(M.C.some(c=>c.id==j.cat)?j.cat:undefined);$('amt').value=(j.c/100).toFixed(2);$('note').value=j.t.slice(0,120);openForm();$('amt').focus({preventScroll:true})}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-mve],[data-mvs]');if(!b)return;if(b.dataset.mve)return moveEdit(b.dataset.mve);const g=+b.dataset.mvs;mvShut.has(g)?mvShut.delete(g):mvShut.add(g);moveDraw()});
