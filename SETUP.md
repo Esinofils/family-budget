@@ -64,3 +64,17 @@ You need your GitHub account and a Google account. Firebase's free plan is enoug
 Google is bringing in developer checks for apps from outside the Play Store. If your phone refuses the app, register for a free limited distribution account in the Android Developer Console with the package name above and this SHA-256:
 
 `80:55:E7:86:32:92:0A:DA:81:41:EE:0A:73:13:8E:C3:C0:B8:6B:C4:54:C6:21:16:ED:D3:C6:0D:C0:27:51:AF`
+
+## Sharing with someone
+
+You can invite up to five people to use the same budget and move list. Each signs in with their own Google account.
+
+**Once only:** your Firebase rules must be the current ones.
+1. Open the Firebase console, then **Firestore Database**, then **Rules**.
+2. Replace everything there with the text of `firestore.rules`, change `YOUR_EMAIL_HERE` to your own Google address in small letters, and choose **Publish**.
+
+**To invite someone:**
+1. In the app, open **Plan**, find **Share with someone**, enter their Google email and choose **Give access**.
+2. Send them the Chrome address or the Android download link. They sign in with that same Google account.
+
+They can see and change everything in the budget and the move list. Only you can invite or remove people. To end someone's access, choose **Remove** beside their email.

@@ -27,6 +27,7 @@
     open(what) { wanted = what; go(); },
     resumed() { wake(); },
     back() {
+      const box = document.querySelector("dialog[open]"); if (box) { box.close(); return true; }
       if (document.body.classList.contains("sheet")) { $("shut").click(); return true; }
       if (!document.body.classList.contains("gated") && document.body.dataset.tab !== "overview") { location.hash = "overview"; return true; }
       return false;
@@ -60,7 +61,7 @@
     const place = (y, text) => { pill.style.transform = "translate(-50%," + (y - 60) + "px)"; if (text != null && pill.textContent !== text) pill.textContent = text; };
     const away = () => { pill.classList.remove("drag"); place(0); };
     const inner = t => { for (let e = t; e && e !== document.body; e = e.parentElement) { if (e.scrollTop > 0 || /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName)) return true; } return false; };
-    addEventListener("touchstart", e => { far = 0; on = !working && e.touches.length === 1 && scrollY <= 0 && link && !document.body.classList.contains("sheet") && !document.body.classList.contains("gated") && !inner(e.target); if (on) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+    addEventListener("touchstart", e => { far = 0; on = !working && e.touches.length === 1 && scrollY <= 0 && link && !document.body.classList.contains("sheet") && !document.body.classList.contains("gated") && !document.querySelector("dialog[open]") && !inner(e.target); if (on) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
     addEventListener("touchmove", e => {
       if (!on) return; const dx = Math.abs(e.touches[0].clientX - x0), dy = e.touches[0].clientY - y0;
       if (!far && (dy < 0 || dx > Math.abs(dy))) { on = false; return; }
@@ -99,19 +100,85 @@
     if (phone) store.settings({ experimentalForceLongPolling: true, experimentalAutoDetectLongPolling: false, merge: true });
     const kept = store.enablePersistence({ synchronizeTabs: !phone }).then(() => { saved = true; }, () => {});
     $("gate-go").onclick = () => { say(""); busy(true); phone ? phone.signIn(cfg.webClientId) : auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(failed); };
-    $("signout").onclick = async () => {
+    $("signout").onclick = () => leave();
+    leave = async why => {
       link = null; clearTimeout(late);
       $("signout").disabled = true;
       if (navigator.onLine) await Promise.race([store.waitForPendingWrites(), new Promise(r => setTimeout(r, 5000))]).catch(() => {});
-      for (const k of Object.keys(localStorage)) if (k.startsWith("synced-")) localStorage.removeItem(k);
-      await auth.signOut(); if (phone) phone.signedOut();
+      for (const k of Object.keys(localStorage)) if (k.startsWith("synced-") || k.startsWith("home-")) localStorage.removeItem(k);
+      await auth.signOut(); if (why) localStorage.setItem("why", why); if (phone) phone.signedOut();
       await store.terminate().then(() => store.clearPersistence()).catch(() => {}); location.reload();
     };
-    auth.onIdTokenChanged(u => { if (u && phone) phone.session(u.refreshToken, u.uid, cfg.apiKey, cfg.projectId); });
+    // The widget reads the shared budget, so it is told whose budget that is, once known.
+    const session = () => { if (user && base && phone) phone.session(user.refreshToken, base, cfg.apiKey, cfg.projectId); };
+    auth.onIdTokenChanged(u => { if (u && user) { user = u; session(); } });
     auth.onAuthStateChanged(async u => {
-      if (!u) { busy(false); gate(true); return; }
-      if (user) return; user = u; await kept; $("who").textContent = u.email || "your Google account"; gate(false); link = store; woke = Date.now(); late = setTimeout(checkFresh, 12000); openDb(connect(store, u.uid));
+      if (!u) { busy(false); gate(true); const why = localStorage.getItem("why"); if (why) { localStorage.removeItem("why"); say(why); } return; }
+      if (user) return; user = u; await kept;
+      base = await whose(store, u); if (!base) return;
+      $("who").textContent = u.email || "your Google account"; gate(false); busy(false); session(); link = store; woke = Date.now(); late = setTimeout(checkFresh, 12000);
+      openDb(connect(store, base)); sharing(store, u);
     });
+  }
+
+  /* ---- one budget, more than one person ----
+     shared/home holds { uid: whose budget it is, owner: their email, emails: who else may use it }. The Firebase rules enforce it; this only finds the way. */
+  let base = null, leave = null, homeDoc = null, asked = false;
+  const askHome = store => store.collection("shared").doc("home").get({ source: "server" }).then(d => ({ home: d.exists ? d.data() : null }), e => ({ code: e.code || "unavailable" }));
+  const OUT = email => "This account (" + email + ") has not been given access. Ask the owner to add this exact email, under Plan, Share with someone.";
+  async function look(store, u) { // the budget this person belongs to: { uid } | { out } | { later }
+    const a = await askHome(store);
+    if (a.home) { homeDoc = a.home; asked = true; return { uid: a.home.uid }; }
+    if (a.code && a.code !== "permission-denied") return { later: true };
+    if (!a.code) { asked = true; return { uid: u.uid }; }
+    // Refused: either the owner's rules are the older ones, or this person is not invited. Their own folder tells which.
+    return store.collection("users").doc(u.uid).collection("settings").get({ source: "server" }).then(() => ({ uid: u.uid, old: true }), e => e.code === "permission-denied" ? { out: true } : { later: true });
+  }
+  async function whose(store, u) {
+    const key = "home-" + u.uid, known = localStorage.getItem(key) || (localStorage.getItem("synced-" + u.uid + "-entries") ? u.uid : null);
+    if (known) {
+      // Open at once from what this device knows, and check in the background.
+      const check = () => look(store, u).then(x => {
+        if (x.later) { setTimeout(check, 20000); return; }
+        if (x.out) leave("Your access to this budget has ended. Ask the owner if you still need it.");
+        else if (x.uid && x.uid !== known) { localStorage.setItem(key, x.uid); location.reload(); }
+        else if (x.uid) { localStorage.setItem(key, x.uid); sharing(store, u, x.old); }
+      });
+      check();
+      return known;
+    }
+    gate(true); busy(true); $("gate-go").textContent = "Opening your budget…";
+    for (;;) {
+      const x = await Promise.race([look(store, u), new Promise(r => setTimeout(() => r({ later: true }), 15000))]);
+      if (x.uid) { localStorage.setItem(key, x.uid); oldRules = !!x.old; return x.uid; }
+      if (x.out) { await leave(OUT(u.email)); return null; }
+      say("Waiting for a connection. The first sign-in on a device needs the internet."); await new Promise(r => setTimeout(r, 4000)); say("");
+    }
+  }
+  let oldRules = false;
+  function sharing(store, u, old) {
+    if (old !== undefined) oldRules = !!old;
+    const mine = base === u.uid, err = t => { $("sharerr").textContent = t || ""; }, list = () => (homeDoc && homeDoc.emails) || [];
+    $("sharecard").hidden = false; $("shareform").hidden = !mine;
+    if (!mine) { $("shareinfo").textContent = "You are sharing " + ((homeDoc && homeDoc.owner) || "someone else") + "’s budget. Anything you change, they see too. Only they can invite or remove people."; $("sharelist").textContent = ""; return; }
+    const draw = () => { $("sharelist").textContent = ""; for (const m of list()) { const row = document.createElement("div"), name = document.createElement("span"), x = document.createElement("button"); row.className = "share"; name.textContent = m; x.textContent = "Remove"; x.type = "button"; x.setAttribute("aria-label", "Remove " + m); x.onclick = () => save(list().filter(e => e !== m), x); row.append(name, x); $("sharelist").append(row); } };
+    const save = async (emails, button) => {
+      err(""); if (!navigator.onLine) { err("You need to be online to change who has access."); return false; }
+      button.disabled = true; const next = { uid: u.uid, owner: u.email || "", emails };
+      const r = await Promise.race([store.collection("shared").doc("home").set(next).then(() => "ok", e => e.code || "failed"), new Promise(k => setTimeout(() => k("slow"), 12000))]);
+      button.disabled = false;
+      if (r !== "ok") { err(r === "permission-denied" ? "Your Firebase rules need updating before you can share. Follow “Sharing with someone” in SETUP.md." : r === "slow" ? "No answer yet. Check your connection, then reopen the app to see whether it worked." : "That did not save. Try again."); return false; }
+      homeDoc = next; draw(); return true;
+    };
+    $("shareform").onsubmit = async e => {
+      e.preventDefault(); if ($("sharego").disabled) return; const m = $("sharemail").value.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m)) return err("Enter a full email address, such as name@gmail.com.");
+      if (m === (u.email || "").toLowerCase()) return err("That is your own account."); if (list().includes(m)) return err("That person already has access."); if (list().length >= 5) return err("You can share with up to five people.");
+      if (await save([...list(), m], $("sharego"))) $("sharemail").value = "";
+    };
+    if (oldRules) err("To share, update your Firebase rules first. Follow “Sharing with someone” in SETUP.md."); else err("");
+    // Never save a list before the current one is known, or it would replace it.
+    $("sharego").disabled = !asked; draw();
   }
 
   /* ---- storage: users/<your id>/<collection>/<document> ---- */

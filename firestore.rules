@@ -1,12 +1,30 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Only you: signed in, with this address, and only inside your own folder. Everything else is refused.
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    // The person whose budget this is.
+    function owner() {
+      return signedIn() && request.auth.token.email == "YOUR_EMAIL_HERE";
+    }
+    function home() {
+      return get(/databases/$(database)/documents/shared/home).data;
+    }
+    // Someone the owner has invited from inside the app.
+    function guest() {
+      return signedIn() && request.auth.token.email in home().emails;
+    }
+
+    // Who has access. Only the owner can change it.
+    match /shared/home {
+      allow read: if owner() || guest();
+      allow write: if owner();
+    }
+    // The budget itself: the owner's own folder, opened to the people they invited. Everything else is refused.
     match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null
-        && request.auth.uid == uid
-        && request.auth.token.email_verified == true
-        && request.auth.token.email == "YOUR_EMAIL_HERE";
+      allow read, write: if (owner() && request.auth.uid == uid)
+        || (guest() && uid == home().uid);
     }
   }
 }
