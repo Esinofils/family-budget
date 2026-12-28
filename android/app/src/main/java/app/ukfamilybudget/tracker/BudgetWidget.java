@@ -10,6 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -18,7 +19,7 @@ import java.time.LocalDate;
 
 /** What is left this month, on the home screen. Tap it to open the app, or + to add spending. */
 public class BudgetWidget extends AppWidgetProvider {
-    private static final int[] TONES = {0xFF1A73E8, 0xFF10B981, 0xFFF59E0B, 0xFFEF4444, 0xFF4F46E5, 0xFF64748B};
+    private static final int[] TONES = {0xFF1A73E8, 0xFF10B981, 0xFFF59E0B, 0xFFEF4444, 0xFF6D66F0, 0xFF64748B};
     private static final int[] ROWS = {R.id.row0, R.id.row1, R.id.row2, R.id.row3, R.id.row4, R.id.row5}, DOTS = {R.id.dot0, R.id.dot1, R.id.dot2, R.id.dot3, R.id.dot4, R.id.dot5},
             LABELS = {R.id.name0, R.id.name1, R.id.name2, R.id.name3, R.id.name4, R.id.name5}, SUMS = {R.id.sum0, R.id.sum1, R.id.sum2, R.id.sum3, R.id.sum4, R.id.sum5};
 
@@ -34,10 +35,9 @@ public class BudgetWidget extends AppWidgetProvider {
         Figures f = Figures.of(Store.of(c).getString("figures", null), LocalDate.now());
         int height = m.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110);
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
-        int ink = f.over ? 0xFFB91C1C : 0xFF0F172A;
         v.setTextViewText(R.id.title, f.title);
         v.setTextViewText(R.id.amount, f.amount);
-        v.setTextColor(R.id.amount, ink);
+        ink(c, v, R.id.amount, f.over);
         v.setTextViewText(R.id.line, f.line);
         v.setImageViewBitmap(R.id.bar, bar(f));
         v.setContentDescription(R.id.bar, Math.round(f.share * 100) + "% left");
@@ -52,11 +52,17 @@ public class BudgetWidget extends AppWidgetProvider {
             v.setInt(DOTS[g], "setColorFilter", TONES[g]);
             v.setTextViewText(LABELS[g], Figures.NAMES[g]);
             v.setTextViewText(SUMS[g], Figures.pounds(f.left[g]) + (f.left[g] < 0 ? " over" : ""));
-            v.setTextColor(SUMS[g], f.left[g] < 0 ? 0xFFB91C1C : 0xFF0F172A);
+            ink(c, v, SUMS[g], f.left[g] < 0);
         }
         v.setOnClickPendingIntent(R.id.root, open(c, "month", 1));
         v.setOnClickPendingIntent(R.id.add, open(c, "add", 2));
         m.updateAppWidget(id, v);
+    }
+
+    /** Follows the phone's light or dark setting. From Android 12 the home screen picks the shade itself, even if the setting changes later. */
+    private static void ink(Context c, RemoteViews v, int id, boolean bad) {
+        int color = bad ? R.color.w_bad : R.color.w_ink;
+        if (Build.VERSION.SDK_INT >= 31) v.setColor(id, "setTextColor", color); else v.setTextColor(id, c.getColor(color));
     }
 
     private static void text(RemoteViews v, int id, String s, boolean fits) { v.setTextViewText(id, s); v.setViewVisibility(id, fits && !s.isEmpty() ? View.VISIBLE : View.GONE); }
@@ -73,7 +79,7 @@ public class BudgetWidget extends AppWidgetProvider {
         Path round = new Path();
         round.addRoundRect(0, 0, w, h, 24, 24, Path.Direction.CW);
         c.clipPath(round);
-        c.drawColor(0xFFD3E0F3);
+        c.drawColor(0x5594A3B8);
         long all = 0;
         for (long l : f.left) all += Math.max(0, l);
         Paint p = new Paint();

@@ -3,7 +3,9 @@ package app.ukfamilybudget.tracker;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.graphics.Color;
+import android.view.WindowInsetsController;
+import android.view.View;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -34,6 +36,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int SAVE = 1, PICK = 2;
     private WebView web;
+    private FrameLayout frame;
     private boolean loaded;
     private String open;
     private byte[] pending;
@@ -41,13 +44,15 @@ public class MainActivity extends Activity {
     private ConnectivityManager.NetworkCallback network;
 
     @Override protected void onCreate(Bundle state) {
+        String choice = getSharedPreferences("look", MODE_PRIVATE).getString("choice", "auto");
+        boolean dark = choice.equals("dark") || (choice.equals("auto") && night());
+        setTheme(dark ? R.style.AppDark : R.style.App);
         super.onCreate(state);
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(Color.parseColor("#F8FAFC"));
+        frame = new FrameLayout(this);
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#F8FAFC"));
         frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
+        paint(dark);
         // Keep the screens clear of the status bar, the navigation bar and the keyboard.
         frame.setOnApplyWindowInsetsListener((v, in) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -96,6 +101,30 @@ public class MainActivity extends Activity {
         web.loadUrl("https://" + HOST + "/index.html");
     }
 
+    private boolean night() { return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
+
+    /** Matches the edges of the window, the status bar icons and the pop-up pickers to the screens. */
+    private void paint(boolean dark) {
+        int page = getColor(dark ? R.color.page_dark : R.color.page_light);
+        getTheme().applyStyle(dark ? R.style.AppDark : R.style.App, true);
+        frame.setBackgroundColor(page);
+        web.setBackgroundColor(page);
+        getWindow().setStatusBarColor(page);
+        getWindow().setNavigationBarColor(page);
+        View top = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            WindowInsetsController bars = top.getWindowInsetsController();
+            if (bars != null) bars.setSystemBarsAppearance(dark ? 0 : light, light);
+        } else top.setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    }
+
+    @Override public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        if (loaded) web.evaluateJavascript("window.look&&look.apply()", null);
+        BudgetWidget.refresh(this);
+    }
+
     private WebResourceResponse asset(String path) {
         String name = path == null || path.equals("/") ? "index.html" : path.substring(1);
         try { return new WebResourceResponse(mime(name), "utf-8", 200, "OK", Collections.singletonMap("Cache-Control", "no-cache"), getAssets().open(name)); }
@@ -142,6 +171,13 @@ public class MainActivity extends Activity {
 
     /** What web/app.js can ask for. Only the screens inside the app are ever loaded, so nothing else can reach this. */
     private class Bridge {
+        @JavascriptInterface public boolean night() { return MainActivity.this.night(); }
+
+        @JavascriptInterface public void look(String choice, boolean dark) {
+            getSharedPreferences("look", MODE_PRIVATE).edit().putString("choice", choice).apply();
+            runOnUiThread(() -> { if (web != null) paint(dark); });
+        }
+
         @JavascriptInterface public void signIn(String clientId) { runOnUiThread(() -> SignIn.start(MainActivity.this, clientId)); }
 
         @JavascriptInterface public void signedOut() { Store.clear(MainActivity.this); BudgetWidget.refresh(MainActivity.this); runOnUiThread(() -> SignIn.forget(MainActivity.this)); }
